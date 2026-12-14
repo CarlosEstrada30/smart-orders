@@ -5,6 +5,8 @@ import type {
   CreateClientRequest, 
   UpdateClientRequest, 
   ClientsListParams,
+  ClientsSearchParams,
+  ClientsPage,
   ClientsExportParams,
   BulkUploadResult
 } from './types'
@@ -25,6 +27,30 @@ export class ClientsService {
       return await apiClient.get<Client[]>(this.baseEndpoint, queryParams)
     } catch (error) {
       throw this.handleError(error, 'Error al obtener clientes')
+    }
+  }
+
+  // Buscar clientes paginados en el servidor (búsqueda por nombre, teléfono,
+  // NIT, email o dirección). Devuelve la página pedida y el total.
+  async searchClients({
+    page = 1,
+    pageSize = 20,
+    search,
+    active_only = true,
+  }: ClientsSearchParams = {}): Promise<ClientsPage> {
+    try {
+      const queryParams: Record<string, string> = {
+        paginated: 'true',
+        skip: String((Math.max(page, 1) - 1) * pageSize),
+        limit: String(pageSize),
+        active_only: String(active_only),
+      }
+      const term = search?.trim()
+      if (term) queryParams.search = term
+
+      return await apiClient.get<ClientsPage>(this.baseEndpoint, queryParams)
+    } catch (error) {
+      throw this.handleError(error, 'Error al buscar clientes')
     }
   }
 

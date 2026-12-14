@@ -23,7 +23,7 @@ type OrderItemForm = OrderFormItem
 export function EditOrderPage() {
   const { orderId } = useParams({ from: '/_authenticated/edit-order/$orderId' })
   const navigate = useNavigate()
-  const [selectedClient, setSelectedClient] = useState('')
+  const [selectedClient, setSelectedClient] = useState<Client | null>(null)
   const [selectedRoute, setSelectedRoute] = useState('')
   const [discount, setDiscount] = useState<number>(0)
   const [notes, setNotes] = useState('')
@@ -36,10 +36,8 @@ export function EditOrderPage() {
   const [order, setOrder] = useState<Order | null>(null)
 
   // Estados para datos de la API
-  const [clients, setClients] = useState<Client[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [routes, setRoutes] = useState<Route[]>([])
-  const [loadingClients, setLoadingClients] = useState(true)
   const [loadingProducts, setLoadingProducts] = useState(true)
   const [loadingRoutes, setLoadingRoutes] = useState(true)
 
@@ -53,7 +51,6 @@ export function EditOrderPage() {
 
   // Cargar clientes, productos y rutas al montar el componente
   useEffect(() => {
-    loadClients()
     loadProducts()
     loadRoutes()
   }, [])
@@ -112,7 +109,12 @@ export function EditOrderPage() {
       setOrder(orderData)
 
       // Pre-llenar campos del formulario
-      setSelectedClient(orderData.client_id.toString())
+      // El cliente asignado viene con la orden; si no, se pide por id.
+      // Así se muestra aunque no esté entre los primeros resultados.
+      setSelectedClient(
+        orderData.client ??
+          (await clientsService.getClientById(orderData.client_id))
+      )
       setSelectedRoute(orderData.route_id?.toString() || '')
       setDiscount(orderData.discount_amount || 0)
       setNotes(orderData.notes || '')
@@ -130,21 +132,6 @@ export function EditOrderPage() {
       setError('Error al cargar la orden')
     } finally {
       setLoadingOrder(false)
-    }
-  }
-
-  const loadClients = async () => {
-    try {
-      setLoadingClients(true)
-      const clientsData = await clientsService.getClients({
-        active_only: true,
-        limit: 1000,
-      })
-      setClients(clientsData)
-    } catch (err) {
-      setError('Error al cargar los clientes')
-    } finally {
-      setLoadingClients(false)
     }
   }
 
@@ -176,11 +163,8 @@ export function EditOrderPage() {
 
   // Función para manejar cuando se crea un nuevo cliente
   const handleClientCreated = (newClient: Client) => {
-    // Agregar el nuevo cliente a la lista
-    setClients((prev) => [...prev, newClient])
-
     // Seleccionar automáticamente el nuevo cliente
-    setSelectedClient(newClient.id.toString())
+    setSelectedClient(newClient)
   }
 
   const addItem = () => {
@@ -278,7 +262,7 @@ export function EditOrderPage() {
       }))
 
       const orderData = {
-        client_id: parseInt(selectedClient),
+        client_id: selectedClient.id,
         route_id: parseInt(selectedRoute),
         discount_amount: discount > 0 ? discount : undefined,
         notes: notes || undefined,
@@ -303,12 +287,6 @@ export function EditOrderPage() {
   }
 
   // Preparar opciones para los comboboxes
-  const clientOptions = clients.map((client) => ({
-    value: client.id.toString(),
-    label: `${client.name}${client.phone ? ` (${client.phone})` : ''}`,
-    disabled: !client.is_active,
-  }))
-
   const productOptions = products.map((product) => {
     const routeId = selectedRoute ? parseInt(selectedRoute) : undefined
     const displayPrice = getProductPrice(product, routeId)
@@ -375,10 +353,8 @@ export function EditOrderPage() {
       <OrderFormView
         error={error}
         routeOptions={routeOptions}
-        clientOptions={clientOptions}
         productOptions={productOptions}
         loadingRoutes={loadingRoutes}
-        loadingClients={loadingClients}
         loadingProducts={loadingProducts}
         selectedRoute={selectedRoute}
         selectedClient={selectedClient}

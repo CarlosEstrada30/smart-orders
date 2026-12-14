@@ -1,3 +1,5 @@
+import type { PaginatedResponse } from '@/services/api/pagination'
+
 // Tipos para el servicio de clientes
 export interface Client {
   id: number
@@ -32,6 +34,16 @@ export interface ClientsListParams {
   limit?: number
   active_only?: boolean
 }
+
+// Parámetros para la búsqueda paginada en el servidor
+export interface ClientsSearchParams {
+  page?: number // Página desde 1
+  pageSize?: number // Máximo 100, lo limita el backend
+  search?: string
+  active_only?: boolean
+}
+
+export type ClientsPage = PaginatedResponse<Client>
 
 // Parámetros para exportación de clientes
 export interface ClientsExportParams {

@@ -1,3 +1,4 @@
+import type { Client } from '@/services/clients'
 import {
   AlertCircle,
   PackagePlus,
@@ -22,6 +23,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { QuantityInput } from '@/components/ui/numeric-input'
 import { Textarea } from '@/components/ui/textarea'
+import { ClientCombobox } from '@/components/clients/client-combobox'
 import { EmptyState } from '@/components/empty-state'
 import { StepTitle } from './step-title'
 
@@ -38,13 +40,13 @@ export interface OrderFormItem {
 type OrderFormViewProps = {
   error: string | null
   routeOptions: Option[]
-  clientOptions: Option[]
   productOptions: Option[]
   loadingRoutes: boolean
-  loadingClients: boolean
+  /** Cargando el cliente ya asignado (al editar) */
+  loadingClient?: boolean
   loadingProducts: boolean
   selectedRoute: string
-  selectedClient: string
+  selectedClient: Client | null
   selectedProduct: string
   quantity: number
   orderItems: OrderFormItem[]
@@ -58,7 +60,7 @@ type OrderFormViewProps = {
   savingLabel: string
   onSubmit: (e: React.FormEvent) => void
   onRouteChange: (value: string) => void
-  onClientChange: (value: string) => void
+  onClientChange: (client: Client | null) => void
   onNewClient: () => void
   onProductChange: (value: string) => void
   onQuantityChange: (value: number) => void
@@ -73,10 +75,9 @@ type OrderFormViewProps = {
 export function OrderFormView({
   error,
   routeOptions,
-  clientOptions,
   productOptions,
   loadingRoutes,
-  loadingClients,
+  loadingClient = false,
   loadingProducts,
   selectedRoute,
   selectedClient,
@@ -107,7 +108,7 @@ export function OrderFormView({
     !selectedClient && 'el cliente',
     orderItems.length === 0 && 'al menos un producto',
   ].filter(Boolean) as string[]
-  const isBusy = saving || loadingClients || loadingProducts || loadingRoutes
+  const isBusy = saving || loadingClient || loadingProducts || loadingRoutes
   const canSubmit = missing.length === 0 && !isBusy
   const submitLabel = saving ? savingLabel : idleLabel
 
@@ -181,18 +182,15 @@ export function OrderFormView({
                     Nuevo cliente
                   </Button>
                 </div>
-                <Combobox
-                  options={clientOptions}
+                <ClientCombobox
                   value={selectedClient}
                   onValueChange={onClientChange}
                   placeholder={
-                    loadingClients
-                      ? 'Cargando clientes…'
+                    loadingClient
+                      ? 'Cargando cliente…'
                       : 'Selecciona un cliente'
                   }
-                  searchPlaceholder='Buscar por nombre o teléfono'
-                  emptyMessage='No hay clientes con ese dato.'
-                  disabled={loadingClients}
+                  disabled={loadingClient}
                 />
               </div>
               <div className='space-y-2 lg:hidden'>

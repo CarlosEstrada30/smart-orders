@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from '@tanstack/react-router'
 import { routesService, type Route } from '@/services'
-import { clientsService, type Client } from '@/services/clients'
+import type { Client } from '@/services/clients'
 import { ordersService, type OrderItem } from '@/services/orders'
 import { productsService, type Product } from '@/services/products'
 import { ArrowLeft } from 'lucide-react'
@@ -19,7 +19,7 @@ import {
 type OrderItemForm = OrderFormItem
 
 export function NewOrderPage() {
-  const [selectedClient, setSelectedClient] = useState('')
+  const [selectedClient, setSelectedClient] = useState<Client | null>(null)
   const [selectedRoute, setSelectedRoute] = useState('')
   const [discount, setDiscount] = useState<number>(0)
   const [notes, setNotes] = useState('')
@@ -30,10 +30,8 @@ export function NewOrderPage() {
   const [error, setError] = useState<string | null>(null)
 
   // Estados para datos de la API
-  const [clients, setClients] = useState<Client[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [routes, setRoutes] = useState<Route[]>([])
-  const [loadingClients, setLoadingClients] = useState(true)
   const [loadingProducts, setLoadingProducts] = useState(true)
   const [loadingRoutes, setLoadingRoutes] = useState(true)
 
@@ -42,7 +40,6 @@ export function NewOrderPage() {
 
   // Cargar clientes, productos y rutas al montar el componente
   useEffect(() => {
-    loadClients()
     loadProducts()
     loadRoutes()
   }, [])
@@ -62,21 +59,6 @@ export function NewOrderPage() {
         }
       })
       setOrderItems(updatedItems)
-    }
-  }
-
-  const loadClients = async () => {
-    try {
-      setLoadingClients(true)
-      const clientsData = await clientsService.getClients({
-        active_only: true,
-        limit: 1000,
-      })
-      setClients(clientsData)
-    } catch (_err) {
-      setError('No se pudieron cargar los clientes')
-    } finally {
-      setLoadingClients(false)
     }
   }
 
@@ -108,11 +90,8 @@ export function NewOrderPage() {
 
   // Función para manejar cuando se crea un nuevo cliente
   const handleClientCreated = (newClient: Client) => {
-    // Agregar el nuevo cliente a la lista
-    setClients((prev) => [...prev, newClient])
-
     // Seleccionar automáticamente el nuevo cliente
-    setSelectedClient(newClient.id.toString())
+    setSelectedClient(newClient)
   }
 
   // Función para obtener el precio correcto según la ruta seleccionada
@@ -226,7 +205,7 @@ export function NewOrderPage() {
       }))
 
       const orderData = {
-        client_id: parseInt(selectedClient),
+        client_id: selectedClient.id,
         route_id: parseInt(selectedRoute),
         discount_amount: discount > 0 ? discount : undefined,
         notes: notes || undefined,
@@ -239,7 +218,7 @@ export function NewOrderPage() {
       toast.success('Pedido creado')
 
       // Resetear formulario (excepto la ruta seleccionada)
-      setSelectedClient('')
+      setSelectedClient(null)
       setDiscount(0)
       setNotes('')
       setOrderItems([])
@@ -255,12 +234,6 @@ export function NewOrderPage() {
   }
 
   // Preparar opciones para los comboboxes
-  const clientOptions = clients.map((client) => ({
-    value: client.id.toString(),
-    label: `${client.name}${client.phone ? ` (${client.phone})` : ''}`,
-    disabled: !client.is_active,
-  }))
-
   const productOptions = products.map((product) => {
     const routeId = selectedRoute ? parseInt(selectedRoute) : undefined
     const displayPrice = getProductPrice(product, routeId)
@@ -300,10 +273,8 @@ export function NewOrderPage() {
       <OrderFormView
         error={error}
         routeOptions={routeOptions}
-        clientOptions={clientOptions}
         productOptions={productOptions}
         loadingRoutes={loadingRoutes}
-        loadingClients={loadingClients}
         loadingProducts={loadingProducts}
         selectedRoute={selectedRoute}
         selectedClient={selectedClient}

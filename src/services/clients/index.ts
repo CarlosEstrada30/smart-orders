@@ -4,6 +4,8 @@ export type {
   CreateClientRequest,
   UpdateClientRequest,
   ClientsListParams,
+  ClientsSearchParams,
+  ClientsPage,
   ClientsExportParams,
   BulkUploadError,
   BulkUploadResult,
