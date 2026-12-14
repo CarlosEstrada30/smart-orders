@@ -1,6 +1,8 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect } from 'react'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { useNavigationCleanup } from '@/hooks/use-navigation-cleanup'
+import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -54,9 +56,6 @@ import { ClientPagination } from '@/components/ui/client-pagination'
 export function ClientsPage() {
   const { isMounted } = useNavigationCleanup()
   const [searchTerm, setSearchTerm] = useState('')
-  const [clients, setClients] = useState<Client[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [clientToDelete, setClientToDelete] = useState<Client | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -95,6 +94,36 @@ export function ClientsPage() {
 
   // Estado para exportación
   const [isExporting, setIsExporting] = useState(false)
+
+  // Clientes paginados y filtrados en el servidor
+  const queryClient = useQueryClient()
+  const debouncedSearch = useDebouncedValue(searchTerm.trim(), 300)
+  const clientsQuery = useQuery({
+    queryKey: ['clients', 'list', { page: currentPage, pageSize, search: debouncedSearch }],
+    queryFn: () =>
+      clientsService.searchClients({
+        page: currentPage,
+        pageSize,
+        search: debouncedSearch,
+        active_only: true,
+      }),
+    placeholderData: keepPreviousData,
+  })
+  const clients = clientsQuery.data?.items ?? []
+  const totalClients = clientsQuery.data?.pagination.total ?? 0
+  const totalPages = clientsQuery.data?.pagination.pages ?? 0
+  const loading = clientsQuery.isPending
+  const error =
+    clientsQuery.isError && !clientsQuery.data
+      ? clientsQuery.error instanceof ApiError
+        ? clientsQuery.error.detail
+        : clientsQuery.error instanceof Error
+          ? clientsQuery.error.message
+          : 'Error al cargar los clientes'
+      : null
+
+  // Recargar la lista (y el selector de pedidos) después de un cambio
+  const refreshClients = () => queryClient.invalidateQueries({ queryKey: ['clients'] })
 
   // Función para abrir modal de editar cliente
   const handleEditClient = (client: Client) => {
@@ -140,7 +169,7 @@ export function ClientsPage() {
       setEditClientDialogOpen(false)
       
       // Recargar la lista de clientes
-      fetchClients()
+      refreshClients()
     } catch (err) {
       if (!isMounted()) return
       
@@ -153,39 +182,6 @@ export function ClientsPage() {
       }
     }
   }
-
-  // Función para obtener los clientes de la API
-  const fetchClients = useCallback(async () => {
-    if (!isMounted()) return
-    
-    try {
-      setLoading(true)
-      setError(null)
-      
-      const data = await clientsService.getClients({ skip: 0, limit: 1000, active_only: true })
-      
-      // Solo actualizar estado si el componente aún está montado
-      if (isMounted()) {
-        setClients(data)
-      }
-    } catch (err) {
-      if (!isMounted()) return // No actualizar estado si el componente ya no está montado
-      
-      let errorMessage = 'Error al cargar los clientes'
-      
-      if (err instanceof ApiError) {
-        errorMessage = err.detail
-      } else if (err instanceof Error) {
-        errorMessage = err.message
-      }
-      
-      setError(errorMessage)
-    } finally {
-      if (isMounted()) {
-        setLoading(false)
-      }
-    }
-  }, [isMounted])
 
   // Función para eliminar cliente
   const handleDeleteClient = async () => {
@@ -200,7 +196,7 @@ export function ClientsPage() {
       toast.success('Cliente eliminado exitosamente')
       
       // Actualizar la lista de clientes
-      setClients(clients.filter(client => client.id !== clientToDelete.id))
+      refreshClients()
       
       // Cerrar diálogo
       setDeleteDialogOpen(false)
@@ -254,7 +250,7 @@ export function ClientsPage() {
       setNewClientDialogOpen(false)
       
       // Recargar la lista de clientes
-      fetchClients()
+      refreshClients()
     } catch (err) {
       if (!isMounted()) return
       
@@ -278,7 +274,7 @@ export function ClientsPage() {
 
   const handleImportComplete = (_result: ClientBulkUploadResult) => {
     // Recargar la lista de clientes para mostrar los nuevos datos
-    fetchClients()
+    refreshClients()
     
     // Cerrar el modal de importación
     setImportDialogOpen(false)
@@ -362,37 +358,14 @@ export function ClientsPage() {
     }
   }
 
-  // Cargar clientes al montar el componente
+  // Si la página actual quedó fuera de rango (por ejemplo, al eliminar el
+  // último cliente de la última página), ir a la última página disponible
   useEffect(() => {
-    fetchClients()
-  }, [fetchClients])
+    if (totalPages > 0 && currentPage > totalPages) {
+      setCurrentPage(totalPages)
+    }
+  }, [currentPage, totalPages])
 
-  // Filtrar clientes basado en el término de búsqueda
-  const filteredClients = useMemo(() => {
-    return clients.filter(client =>
-      client.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (client.email && client.email.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (client.nit && client.nit.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (client.phone && client.phone.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (client.address && client.address.toLowerCase().includes(searchTerm.toLowerCase()))
-    )
-  }, [clients, searchTerm])
-
-  // Calcular datos de paginación
-  const totalPages = Math.ceil(filteredClients.length / pageSize)
-  const startIndex = (currentPage - 1) * pageSize
-  const endIndex = startIndex + pageSize
-  const paginatedClients = filteredClients.slice(startIndex, endIndex)
-
-  // Resetear página cuando cambie el filtro
-  useEffect(() => {
-    setCurrentPage(1)
-  }, [searchTerm])
-
-  // Resetear página cuando cambie el tamaño de página
-  useEffect(() => {
-    setCurrentPage(1)
-  }, [pageSize])
 
   const renderClientActions = (client: Client) => (
     <PermissionGuard clientPermission="can_manage">
@@ -425,7 +398,7 @@ export function ClientsPage() {
         description={
           loading || error
             ? 'Las tiendas y negocios a los que entregas'
-            : `${filteredClients.length.toLocaleString('es-GT')} clientes activos${searchTerm ? ' con esa búsqueda' : ''}`
+            : `${totalClients.toLocaleString('es-GT')} clientes activos${debouncedSearch ? ' con esa búsqueda' : ''}`
         }
         actions={
           <PermissionGuard clientPermission="can_manage">
@@ -472,7 +445,7 @@ export function ClientsPage() {
               icon={AlertCircle}
               title="No se pudieron cargar los clientes"
               description={error}
-              action={<Button onClick={fetchClients}>Reintentar</Button>}
+              action={<Button onClick={() => clientsQuery.refetch()}>Reintentar</Button>}
             />
           </CardContent>
         </Card>
@@ -488,22 +461,25 @@ export function ClientsPage() {
                 placeholder="Nombre, NIT, teléfono o correo"
                 aria-label="Buscar clientes"
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value)
+                  setCurrentPage(1)
+                }}
                 className="bg-card h-9 ps-8"
               />
             </div>
 
-            {filteredClients.length === 0 ? (
+            {clients.length === 0 ? (
               <EmptyState
-                icon={searchTerm ? SearchX : Users}
-                title={searchTerm ? 'Ningún cliente coincide con la búsqueda' : 'Todavía no hay clientes'}
+                icon={debouncedSearch ? SearchX : Users}
+                title={debouncedSearch ? 'Ningún cliente coincide con la búsqueda' : 'Todavía no hay clientes'}
                 description={
-                  searchTerm
+                  debouncedSearch
                     ? 'Revisa cómo está escrito o busca por teléfono o NIT.'
                     : 'Agrega tu primer cliente o importa tu lista desde Excel.'
                 }
                 action={
-                  !searchTerm && (
+                  !debouncedSearch && (
                     <PermissionGuard clientPermission="can_manage">
                       <Button onClick={handleNewClient}>
                         <Plus aria-hidden="true" />
@@ -532,7 +508,7 @@ export function ClientsPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {paginatedClients.map((client) => (
+                      {clients.map((client) => (
                         <TableRow key={client.id}>
                           <TableCell className="font-medium">{client.name}</TableCell>
                           <TableCell className="tabular whitespace-nowrap">
@@ -561,7 +537,7 @@ export function ClientsPage() {
 
                 {/* Celular: lista */}
                 <ul className="space-y-2 md:hidden">
-                  {paginatedClients.map((client) => (
+                  {clients.map((client) => (
                     <li key={client.id} className="bg-card flex items-start gap-3 rounded-xl border p-3">
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center gap-2">
@@ -593,9 +569,12 @@ export function ClientsPage() {
                   currentPage={currentPage}
                   totalPages={totalPages}
                   pageSize={pageSize}
-                  totalItems={filteredClients.length}
+                  totalItems={totalClients}
                   onPageChange={setCurrentPage}
-                  onPageSizeChange={setPageSize}
+                  onPageSizeChange={(size) => {
+                    setPageSize(size)
+                    setCurrentPage(1)
+                  }}
                 />
               </>
             )}
